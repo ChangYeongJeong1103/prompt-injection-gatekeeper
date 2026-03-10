@@ -1,0 +1,9 @@
+datasets
+joblib
+langdetect
+numpy
+pandas
+pyyaml
+scikit-learn
+sentence-transformers
+torch

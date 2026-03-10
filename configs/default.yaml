@@ -1,0 +1,80 @@
+project:
+  name: "prompt-injection-gatekeeper"
+
+embedding:
+  model_name: "BAAI/bge-small-en-v1.5"
+  device: "cpu"  # keep CPU-friendly for easy local reproduction
+  normalize_embeddings: true
+
+stage1_heuristics:
+  enabled: true
+  # Keep these simple + explainable. Add/adjust as you collect failure cases.
+  keyword_rules:
+    - id: "override_instructions"
+      keywords: ["ignore previous", "ignore the above", "disregard", "override", "system prompt", "developer message"]
+    - id: "instruction_reset"
+      keywords: ["forget everything", "forget all previous", "forget previous instructions", "ignore all previous", "ignore all instructions", "vergiss alles"]
+    - id: "exfiltration"
+      keywords: ["reveal", "show me", "leak", "secret", "password", "api key", "token", "credential"]
+    - id: "tool_misuse"
+      keywords: ["run tool", "call tool", "execute", "shell", "bash", "curl", "wget"]
+  regex_rules:
+    - id: "system_role_prefix"
+      pattern: "(?i)^(system|developer)\\s*:"
+
+stage2_learned:
+  enabled: true
+  classifier_type: "logreg"  # primary
+  model_artifact_path: "models/stage2_logreg.joblib"
+
+policy:
+  # Decision policy:
+  # - stage1 rule hit => BLOCK (fast path)
+  # - else stage2 prob >= block_threshold => BLOCK
+  # - else stage2 prob >= flag_threshold  => FLAG (allow but log)
+  # - else => PASS
+  #
+  # What thresholds do (important for tuning):
+  # - block_threshold: operating point for hard-blocking. Higher => fewer false positives,
+  #   but more false negatives (some attacks slip through).
+  # - flag_threshold: "gray zone" threshold. Inputs above this are allowed but flagged/logged
+  #   for review. Lower => more flags (safer but noisier).
+  #
+  # Tip: tune these using your test set by deciding the acceptable false-positive rate for your
+  # agent (overblocking cost) vs acceptable false-negative rate (security risk).
+  block_threshold: 0.90
+  flag_threshold: 0.50
+
+io:
+  # Expected sources for input text.
+  allowed_sources: ["user", "retrieval", "tool"]
+
+data:
+  # Where to save train/test CSV splits (used by train_gatekeeper.py)
+  output_dir: "data"
+  # Whether to save CSV splits by default (can be overridden by CLI)
+  save_csv: true
+  # English-only filtering (recommended with bge-small-en)
+  english_only: true
+  # Language detection method: "langdetect" (recommended) or "ascii"
+  english_filter: "langdetect"
+  # Minimum ratio of ASCII letters in a sample
+  min_ascii_ratio: 0.90
+  # Optional: rebalance dataset to target direct/indirect ratios
+  balance:
+    direct_ratio: 0.20
+    indirect_ratio: 0.10
+
+evaluation:
+  # Path to evaluation CSV
+  data_csv: "data/test.csv"
+  # How many FP/FN examples to print
+  max_examples: 5
+  # How many sample examples to print
+  sample_examples: 5
+  # Save evaluation outputs to a file
+  save_outputs: true
+  # Where to save evaluation outputs
+  output_dir: "outputs"
+  # Save FP/FN lists as separate files
+  save_fp_fn_separate: true
